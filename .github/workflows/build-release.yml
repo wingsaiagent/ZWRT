@@ -1,0 +1,207 @@
+name: Build ZWRT Firmware & Release
+
+# 触发方式：
+#   1. 手动触发（Actions 页面 -> Run workflow），tag 自动生成为 vYYYYMMDD-HHMMSS
+#   2. 推送 v* 标签（git push origin v1.0.0），tag 即 Release 版本号
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+# 需要写权限来创建 Release
+permissions:
+  contents: write
+
+# 避免同一分支/标签的并发构建互相打架
+concurrency:
+  group: zwrt-build-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TARGET_PROFILE: zte_f7005mv3   # 机型：ZTE ZXHN F7005MV3
+  TARGET_NAME: F7005MV3
+
+jobs:
+  build:
+    name: Build ${{ env.TARGET_NAME }} firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      artifact: ${{ steps.meta.outputs.artifact }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version tag
+        id: meta
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v$(date +%Y%m%d-%H%M%S)"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "artifact=zwrt-${{ env.TARGET_PROFILE }}-$TAG" >> "$GITHUB_OUTPUT"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3 python3-setuptools \
+            rsync swig unzip zlib1g-dev file wget xz-utils zstd \
+            libelf-dev libdw-dev ccache
+
+      - name: Cache source downloads (dl/)
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: dl-zwrt-${{ hashFiles('feeds.conf.default') }}
+          restore-keys: |
+            dl-zwrt-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ccache
+          key: ccache-zte-zx279133-${{ github.sha }}
+          restore-keys: |
+            ccache-zte-zx279133-
+
+      - name: Update feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Write .config
+        run: |
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_${{ env.TARGET_PROFILE }}=y
+
+          # 用户预装插件
+          CONFIG_PACKAGE_luci-app-prism=y
+          CONFIG_PACKAGE_luci-app-flowproxy=y
+          CONFIG_PACKAGE_luci-app-lumen=y
+          CONFIG_PACKAGE_dae=y
+          CONFIG_PACKAGE_mcfast=y
+          CONFIG_PACKAGE_luci-theme-aerowrt=y
+
+          # dae / mcfast 是 eBPF 程序，运行时需要内核 BTF
+          CONFIG_KERNEL_DEBUG_INFO=y
+          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+
+          # 编译加速
+          CONFIG_CCACHE=y
+          EOF
+
+      - name: Expand config & verify
+        run: |
+          make defconfig
+          echo "=== 关键配置校验 ==="
+          grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${{ env.TARGET_PROFILE }}=y$" .config \
+            || { echo "ERROR: 机型配置未生效"; exit 1; }
+          echo "[OK] 机型: ${{ env.TARGET_PROFILE }}"
+          for pkg in luci-app-prism luci-app-flowproxy luci-app-lumen dae mcfast luci-theme-aerowrt; do
+            if grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config; then
+              echo "[OK] ${pkg}"
+            else
+              echo "[FAIL] ${pkg} 未成功启用，请检查包名或依赖"
+              exit 1
+            fi
+          done
+          if grep -q "^CONFIG_KERNEL_DEBUG_INFO_BTF=y$" .config; then
+            echo "[OK] KERNEL_DEBUG_INFO_BTF（dae/mcfast 运行必需）"
+          else
+            echo "[WARN] BTF 未启用，dae/mcfast 上机后 eBPF 程序可能无法加载"
+          fi
+
+      - name: Download all sources
+        run: |
+          make -j"$(nproc)" download || make -j"$(nproc)" download
+
+      - name: Build firmware
+        run: |
+          export CCACHE_DIR="$GITHUB_WORKSPACE/ccache"
+          make -j"$(nproc)"
+
+      - name: Collect firmware artifacts
+        run: |
+          echo "=== 编译产物 ==="
+          find bin/targets/zte/zx279133 -type f -not -name '*.ipk' | sort
+          mkdir -p release
+          find bin/targets/zte/zx279133 -type f \
+            \( -name '*.bin' -o -name '*.itb' -o -name '*.ubi' -o -name '*.tar' \
+               -o -name '*.manifest' -o -name 'sha256sums' -o -name '*.buildinfo' \) \
+            -exec cp -v {} release/ \;
+          echo "=== release/ 目录 ==="
+          ls -la release/
+
+      # ============ 保险 1：产物备份到 Artifacts ============
+      # 即使后面的 Release 创建失败，固件也能在 Actions 页面下载，不会丢
+      - name: Upload firmware to Artifacts (backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.artifact }}
+          path: release/
+          retention-days: 30
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download firmware artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: release/
+
+      # ============ 保险 2：Release 创建失败自动重试 5 次（每次隔 20 秒） ============
+      - name: Create Release (auto-retry 5x @ 20s)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## ZWRT F7005MV3 固件
+
+          - **机型**：ZTE ZXHN F7005MV3（ZX279133 双核 A53，中国电信无 Wi-Fi 光猫）
+          - **Target Profile**：`zte_f7005mv3`
+          - **预装插件**：prism（透明代理）、flowproxy（流量分流）、lumen（边缘网关）、dae（eBPF 代理）、mcfast（组播快转）、AeroWRT 主题
+          - **内核**：已开启 BTF（dae/mcfast 运行必需）
+
+          固件文件见下方 Assets（含 `sha256sums` 校验文件）。
+          EOF
+
+          # 手动触发时 tag 不存在，需要基于当前 commit 创建；tag 触发时 tag 已存在
+          TARGET_ARGS=()
+          if [ "${{ github.ref_type }}" != "tag" ]; then
+            TARGET_ARGS=(--target "${{ github.sha }}")
+          fi
+
+          for attempt in 1 2 3 4 5; do
+            echo "::group::第 ${attempt}/5 次尝试创建 Release"
+            if gh release create "$TAG" release/* \
+                --title "ZWRT F7005MV3 $TAG" \
+                --notes-file notes.md \
+                "${TARGET_ARGS[@]}"; then
+              echo "::endgroup::"
+              echo "Release 创建成功（第 ${attempt} 次尝试）"
+              exit 0
+            fi
+            echo "::endgroup::"
+            if [ "$attempt" -lt 5 ]; then
+              echo "第 ${attempt} 次失败（可能是临时 5xx），20 秒后重试..."
+              sleep 20
+            fi
+          done
+          echo "::error::Release 创建失败（已重试 5 次）"
+          exit 1
