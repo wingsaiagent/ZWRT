@@ -24,7 +24,7 @@ env:
 
 jobs:
   build:
-    name: Build ${{ env.TARGET_NAME }} firmware
+    name: Build F7005MV3 firmware
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     outputs:
