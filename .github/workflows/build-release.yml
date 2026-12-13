@@ -172,7 +172,7 @@ jobs:
           cat > notes.md <<'EOF'
           ## ZWRT F7005MV3 固件
 
-          - **机型**：ZTE ZXHN F7005MV3（ZX279133 双核 A53，中国电信无 Wi-Fi 光猫）
+          - **机型**：ZTE ZXHN F7005MV3（ZX279133 双核 A53）
           - **Target Profile**：`zte_f7005mv3`
           - **预装插件**：prism（透明代理）、flowproxy（流量分流）、lumen（边缘网关）、dae（eBPF 代理）、AeroWRT 主题
           - **内核**：已开启 BTF（dae 运行必需）
