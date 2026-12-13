@@ -90,10 +90,9 @@ jobs:
           CONFIG_PACKAGE_luci-app-flowproxy=y
           CONFIG_PACKAGE_luci-app-lumen=y
           CONFIG_PACKAGE_dae=y
-          CONFIG_PACKAGE_mcfast=y
           CONFIG_PACKAGE_luci-theme-aerowrt=y
 
-          # dae / mcfast 是 eBPF 程序，运行时需要内核 BTF
+          # dae 是 eBPF 程序，运行时需要内核 BTF
           CONFIG_KERNEL_DEBUG_INFO=y
           # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
           CONFIG_KERNEL_DEBUG_INFO_BTF=y
@@ -109,7 +108,7 @@ jobs:
           grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${{ env.TARGET_PROFILE }}=y$" .config \
             || { echo "ERROR: 机型配置未生效"; exit 1; }
           echo "[OK] 机型: ${{ env.TARGET_PROFILE }}"
-          for pkg in luci-app-prism luci-app-flowproxy luci-app-lumen dae mcfast luci-theme-aerowrt; do
+          for pkg in luci-app-prism luci-app-flowproxy luci-app-lumen dae luci-theme-aerowrt; do
             if grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config; then
               echo "[OK] ${pkg}"
             else
@@ -118,9 +117,9 @@ jobs:
             fi
           done
           if grep -q "^CONFIG_KERNEL_DEBUG_INFO_BTF=y$" .config; then
-            echo "[OK] KERNEL_DEBUG_INFO_BTF（dae/mcfast 运行必需）"
+            echo "[OK] KERNEL_DEBUG_INFO_BTF（dae 运行必需）"
           else
-            echo "[WARN] BTF 未启用，dae/mcfast 上机后 eBPF 程序可能无法加载"
+            echo "[WARN] BTF 未启用，dae 上机后 eBPF 程序可能无法加载"
           fi
 
       - name: Download all sources
@@ -175,8 +174,8 @@ jobs:
 
           - **机型**：ZTE ZXHN F7005MV3（ZX279133 双核 A53，中国电信无 Wi-Fi 光猫）
           - **Target Profile**：`zte_f7005mv3`
-          - **预装插件**：prism（透明代理）、flowproxy（流量分流）、lumen（边缘网关）、dae（eBPF 代理）、mcfast（组播快转）、AeroWRT 主题
-          - **内核**：已开启 BTF（dae/mcfast 运行必需）
+          - **预装插件**：prism（透明代理）、flowproxy（流量分流）、lumen（边缘网关）、dae（eBPF 代理）、AeroWRT 主题
+          - **内核**：已开启 BTF（dae 运行必需）
 
           固件文件见下方 Assets（含 `sha256sums` 校验文件）。
           EOF
