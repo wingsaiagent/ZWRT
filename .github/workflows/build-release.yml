@@ -190,6 +190,7 @@ jobs:
           for attempt in 1 2 3 4 5; do
             echo "::group::第 ${attempt}/5 次尝试创建 Release"
             if gh release create "$TAG" release/* \
+                --repo "${{ github.repository }}" \
                 --title "ZWRT F7005MV3 $TAG" \
                 --notes-file notes.md \
                 "${TARGET_ARGS[@]}"; then
