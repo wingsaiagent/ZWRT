@@ -164,7 +164,7 @@ return view.extend({
 			var link = document.createElement('link');
 			link.id = 'zaudit-css';
 			link.rel = 'stylesheet';
-			link.href = L.resource('zte-audit/zte-audit.css') + '?v=1.0.0-r2';
+			link.href = L.resource('zte-audit/zte-audit.css') + '?v=1.0.0-r3';
 			document.head.appendChild(link);
 		}
 		return Promise.all([
@@ -271,7 +271,7 @@ return view.extend({
 			})
 			.then(function() {
 				self._saving = false;
-				ui.addNotification(null, E('p', 'NPU 行为审计配置已生效。'), 'info');
+				ui.addTimeLimitedNotification(null, E('p', 'NPU 行为审计配置已生效。'), 3000, 'notice');
 				return self.refreshView(true);
 			})
 			.catch(function(err) {
@@ -284,7 +284,7 @@ return view.extend({
 		var self = this;
 		var recs = (this.lastData && this.lastData.list && this.lastData.list.records) || [];
 		if (!recs.length) {
-			ui.addNotification(null, E('p', '当前无审计记录可导出。'), 'info');
+			ui.addTimeLimitedNotification(null, E('p', '当前无审计记录可导出。'), 2500, 'notice');
 			return;
 		}
 		var lines = [ 'Time,Hits,ClientName,MAC,LAN_IP,LAN_Port,Proto,Action,AppOrCategory,Host,Extra,Peer_IP,Peer_Port,Flags' ];
@@ -401,6 +401,7 @@ return view.extend({
 			actSelect,
 			searchInput,
 			E('button', {
+				'type': 'button',
 				'class': 'cbi-button cbi-button-action',
 				click: function() {
 					self.filterQuery = searchInput.value.trim();
@@ -408,6 +409,7 @@ return view.extend({
 				}
 			}, '筛选'),
 			E('button', {
+				'type': 'button',
 				'class': 'cbi-button',
 				click: function() {
 					self.filterMac = '';
@@ -418,15 +420,35 @@ return view.extend({
 				}
 			}, '重置'),
 			E('button', {
+				'type': 'button',
 				'class': 'cbi-button',
 				click: L.bind(this.exportCsv, this)
 			}, '导出 CSV'),
 			E('button', {
+				'type': 'button',
 				'class': 'cbi-button cbi-button-remove',
 				click: function() {
-					L.resolveDefault(callAuditClear(), null).then(function() {
-						self.refreshView(true);
-					});
+					ui.showModal('确认清空行为审计记录', [
+						E('p', {}, '确认清空当前内存与快照中的全部 NPU 行为审计记录吗？此操作不可撤销。'),
+						E('div', { 'class': 'button-row' }, [
+							E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-neutral',
+								'click': ui.hideModal
+							}, '取消'),
+							E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-negative',
+								'click': function() {
+									ui.hideModal();
+									L.resolveDefault(callAuditClear(), null).then(function() {
+										ui.addTimeLimitedNotification(null, E('p', '审计记录已清空。'), 2500, 'notice');
+										self.refreshView(true);
+									});
+								}
+							}, '确认清空')
+						])
+					], 'cbi-modal');
 				}
 			}, '清空记录')
 		]);
@@ -463,14 +485,14 @@ return view.extend({
 					}, clientLabel),
 					E('div', { style: 'font-size:11px;opacity:0.65;' }, r.mac || '-')
 				]),
-				E('td', {}, tags),
+				E('td', {}, E('div', { 'class': 'zaudit-badges' }, tags)),
 				E('td', { 'class': 'host-col' }, targetText + extraText),
 				E('td', {}, r.peer_ip + ':' + r.peer_port),
-				E('td', {}, r.hits > 1 ? ('×' + r.hits) : '1')
+				E('td', { 'class': 'num-col' }, r.hits > 1 ? ('×' + r.hits) : '1')
 			]);
 		}) : [
 			E('tr', {}, [
-				E('td', { colspan: 6, style: 'text-align:center;padding:24px;opacity:0.7;' },
+				E('td', { colspan: 6, 'class': 'zaudit-empty' },
 				  data.status.running ? '暂无匹配的连接行为记录（新连接建立首包时实时捕获）。' : 'NPU 行为审计当前处于关闭待机状态。')
 			])
 		];
@@ -486,7 +508,7 @@ return view.extend({
 							E('th', {}, '协议 / 特征'),
 							E('th', {}, '访问域名 / SNI / URI'),
 							E('th', {}, '远端地址'),
-							E('th', {}, '聚合次数')
+							E('th', { 'class': 'num-col' }, '聚合次数')
 						])
 					]),
 					E('tbody', {}, rows)
@@ -511,16 +533,16 @@ return view.extend({
 					}, c.hostname || c.last_ip),
 					E('div', { style: 'font-size:11px;opacity:0.68;' }, c.mac + ' · ' + c.last_ip)
 				]),
-				E('td', {}, fmtNum(c.total_hits)),
-				E('td', {}, fmtNum(c.quic_hits)),
-				E('td', {}, fmtNum(c.web_hits)),
-				E('td', {}, fmtNum(c.dns_hits)),
-				E('td', {}, fmtNum(c.block_hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(c.total_hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(c.quic_hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(c.web_hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(c.dns_hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(c.block_hits)),
 				E('td', { 'class': 'host-col' }, c.top_host || '-'),
 				E('td', {}, fmtTime(c.last_ts))
 			]);
 		}) : [
-			E('tr', {}, [ E('td', { colspan: 8, style: 'text-align:center;padding:20px;opacity:0.7;' }, '暂无活跃终端审计画像。') ])
+			E('tr', {}, [ E('td', { colspan: 8, 'class': 'zaudit-empty' }, '暂无活跃终端审计画像。') ])
 		];
 
 		return E('div', { 'class': 'zaudit-card' }, [
@@ -528,11 +550,11 @@ return view.extend({
 				E('thead', {}, [
 					E('tr', {}, [
 						E('th', {}, '终端 (点击查看明细)'),
-						E('th', {}, '总行为数'),
-						E('th', {}, 'QUIC (HTTP/3)'),
-						E('th', {}, 'TLS / HTTP'),
-						E('th', {}, 'DNS 查询'),
-						E('th', {}, 'SQM 阻断'),
+						E('th', { 'class': 'num-col' }, '总行为数'),
+						E('th', { 'class': 'num-col' }, 'QUIC (HTTP/3)'),
+						E('th', { 'class': 'num-col' }, 'TLS / HTTP'),
+						E('th', { 'class': 'num-col' }, 'DNS 查询'),
+						E('th', { 'class': 'num-col' }, 'SQM 阻断'),
 						E('th', {}, '最近访问域名'),
 						E('th', {}, '最后活跃')
 					])
@@ -547,7 +569,7 @@ return view.extend({
 		var list = (data.domains && data.domains.domains) || [];
 		var rows = list.length ? list.map(function(d, idx) {
 			return E('tr', {}, [
-				E('td', {}, String(idx + 1)),
+				E('td', { 'class': 'num-col' }, String(idx + 1)),
 				E('td', { 'class': 'host-col' }, [
 					E('span', {
 						'class': 'zaudit-link',
@@ -558,28 +580,28 @@ return view.extend({
 						}
 					}, d.host)
 				]),
-				E('td', {}, fmtNum(d.hits)),
-				E('td', {}, fmtNum(d.quic_hits)),
-				E('td', {}, fmtNum(d.tls_hits)),
-				E('td', {}, fmtNum(d.dns_hits)),
-				E('td', {}, fmtNum(d.block_hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(d.hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(d.quic_hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(d.tls_hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(d.dns_hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(d.block_hits)),
 				E('td', {}, fmtTime(d.last_ts))
 			]);
 		}) : [
-			E('tr', {}, [ E('td', { colspan: 8, style: 'text-align:center;padding:20px;opacity:0.7;' }, '暂无域名统计数据。') ])
+			E('tr', {}, [ E('td', { colspan: 8, 'class': 'zaudit-empty' }, '暂无域名统计数据。') ])
 		];
 
 		return E('div', { 'class': 'zaudit-card' }, [
 			E('table', { 'class': 'zaudit-table' }, [
 				E('thead', {}, [
 					E('tr', {}, [
-						E('th', {}, '#'),
+						E('th', { 'class': 'num-col' }, '#'),
 						E('th', {}, '域名 / SNI'),
-						E('th', {}, '总命中'),
-						E('th', {}, 'QUIC v1/v2'),
-						E('th', {}, 'TLS / HTTP'),
-						E('th', {}, 'DNS'),
-						E('th', {}, '阻断'),
+						E('th', { 'class': 'num-col' }, '总命中'),
+						E('th', { 'class': 'num-col' }, 'QUIC v1/v2'),
+						E('th', { 'class': 'num-col' }, 'TLS / HTTP'),
+						E('th', { 'class': 'num-col' }, 'DNS'),
+						E('th', { 'class': 'num-col' }, '阻断'),
 						E('th', {}, '最近访问')
 					])
 				]),
@@ -647,6 +669,7 @@ return view.extend({
 			]),
 			E('div', { style: 'margin-top:14px;display:flex;justify-content:flex-end;gap:10px;' }, [
 				E('button', {
+					'type': 'button',
 					'class': 'cbi-button cbi-button-apply',
 					click: function() {
 						self.saveSettings({
@@ -688,8 +711,8 @@ return view.extend({
 					   ' · 会话聚合合并: ' + fmtNum(st.dedup_merged) + ' 次')
 					: '默认不注册任何 Netfilter 钩子，对吞吐量与现有功能零开销零干扰；点击右侧按钮可一键启用。')
 			]),
-			E('div', { style: 'display:flex;align-items:center;gap:8px;' }, [
-				E('label', { style: 'display:flex;align-items:center;gap:6px;font-size:12.5px;' }, [
+			E('div', { 'class': 'zaudit-banner-actions' }, [
+				E('label', { 'class': 'zaudit-auto-toggle' }, [
 					E('input', {
 						type: 'checkbox',
 						checked: this.autoRefresh ? 'checked' : null,
@@ -698,6 +721,7 @@ return view.extend({
 					E('span', {}, '自动刷新')
 				]),
 				E('button', {
+					'type': 'button',
 					'class': running ? 'cbi-button cbi-button-reset' : 'cbi-button cbi-button-apply',
 					click: function() {
 						var nextEn = !(running || uciEnabled);
@@ -751,6 +775,7 @@ return view.extend({
 			[ 'settings', '引擎与 NPU 协同设置' ]
 		].map(function(t) {
 			return E('button', {
+				'type': 'button',
 				'class': 'zaudit-tab' + (self.activeTab === t[0] ? ' active' : ''),
 				click: function() {
 					self.activeTab = t[0];
@@ -775,7 +800,7 @@ return view.extend({
 	refreshDomOnly: function() {
 		if (!this.rootEl || !this.lastData)
 			return;
-		dom.content(this.rootEl, this.buildDom(this.lastData).childNodes);
+		dom.content(this.rootEl, Array.from(this.buildDom(this.lastData).childNodes));
 	},
 
 	refreshView: function(force) {
@@ -790,7 +815,7 @@ return view.extend({
 				return;
 			self.lastData = data;
 			if (self.rootEl)
-				dom.content(self.rootEl, self.buildDom(data).childNodes);
+				dom.content(self.rootEl, Array.from(self.buildDom(data).childNodes));
 		}).catch(function() {
 			self._inFlight = false;
 		});
