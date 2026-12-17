@@ -605,6 +605,13 @@ int i1905_broadcast_renew(struct i1905_ctx *ctx);
 int i1905_send_policy_config(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6]);
 int i1905_send_channel_selection(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
 				 uint8_t band, uint8_t channel, uint8_t txpower_dbm);
+int i1905_send_channel_selection_ex(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+				    uint8_t band, uint8_t channel, uint16_t bw_mhz,
+				    uint8_t txpower_dbm, bool restore_auto);
+int i1905_send_tplink_steer(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+			    const uint8_t sta_mac[6], const uint8_t target_bssid[6]);
+int i1905_send_tplink_authrej(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+			      const uint8_t sta_mac[6], bool block);
 int i1905_send_client_acl_ctrl(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
 			       const uint8_t sta_mac[6], bool block);
 int i1905_send_client_acl_ctrl_ex(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
@@ -620,6 +627,8 @@ int i1905_send_zte_mlo_sync(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6], 
 int i1905_send_tplink_led(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6], bool on);
 int i1905_send_tplink_txpower(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
 			      uint8_t band, uint8_t level);
+int i1905_send_tplink_radio_cfg(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+				uint8_t band, int channel, int bw_code);
 int i1905_send_tplink_wireless_config(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6]);
 int i1905_send_tplink_reboot(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6]);
 int i1905_forget_peer(struct i1905_ctx *ctx, const uint8_t al_mac[6]);
