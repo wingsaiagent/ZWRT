@@ -878,7 +878,10 @@ static int cmd_status_json(const char *dev_path, const char *pon_cfg_path,
 	sb_puts(&sb, ",\"rx_los\":");
 	sb_put_json_str(&sb, (!have_drv || !pon_active || info.rx_los) ? "1" : "0");
 	sb_puts(&sb, ",\"bosa_opsd\":");
-	sb_put_json_str(&sb, info.bosa_opsd ? "1" : "0");
+	if (!have_drv || info.bosa_opsd == 0xffU)
+		sb_put_json_str(&sb, "");
+	else
+		sb_put_json_str(&sb, info.bosa_opsd ? "1" : "0");
 	sb_puts(&sb, ",\"pll_locked\":");
 	sb_put_json_str(&sb, (pon_active && info.pll_locked) ? "1" : "0");
 	sb_puts(&sb, ",\"cdr_locked\":");
@@ -1162,8 +1165,11 @@ static int cmd_status_human(const char *dev_path, const char *pon_cfg_path,
 		printf("Signal / SerDes    : disabled (init_stage=%s, tx_laser=%u)\n",
 		       init_stage, (unsigned int)info.tx_enabled);
 	} else {
-		printf("Signal / SerDes    : LOS=%u OPSD=%u PLL=%u CDR=%u SYNC=%u (%s)\n",
-		       (unsigned int)info.rx_los, (unsigned int)info.bosa_opsd,
+		const char *opsd_str = info.bosa_opsd == 0xffU ? "N/A" :
+				       (info.bosa_opsd ? "1" : "0");
+
+		printf("Signal / SerDes    : LOS=%u OPSD=%s PLL=%u CDR=%u SYNC=%u (%s)\n",
+		       (unsigned int)info.rx_los, opsd_str,
 		       (unsigned int)info.pll_locked, (unsigned int)info.cdr_locked,
 		       (unsigned int)info.ds_synced, ex.serdes_sequence);
 	}
@@ -2851,6 +2857,38 @@ static int cmd_cred_update(const char *dev_path, const char *pon_cfg_path,
 	return rc;
 }
 
+static int cmd_peers(const char *dev_path, const char *action, bool as_json)
+{
+	const char *why;
+	int fd, err;
+
+	if (action && strcmp(action, "clear") != 0) {
+		fprintf(stderr, "zte-ponctl: unknown peers action '%s'\n", action);
+		return 1;
+	}
+	fd = open_pon_rdonly(dev_path, NULL);
+	err = fd;
+	if (fd >= 0) {
+		err = action ? zte_peers_clear(fd) : zte_peers_show(fd, as_json);
+		close(fd);
+	}
+	if (err >= 0)
+		return 0;
+
+	if (err == -ENOTTY)
+		why = "not supported by the running kernel driver";
+	else if (err == -EOPNOTSUPP)
+		why = "not available in EPON modes";
+	else
+		why = strerror(-err);
+	if (as_json && !action) {
+		printf("{\"supported\":false,\"error\":\"%s\"}\n", why);
+		return 0;
+	}
+	fprintf(stderr, "zte-ponctl: ONU list: %s\n", why);
+	return 1;
+}
+
 static int cmd_watch(const char *dev_path, int secs)
 {
 	int s;
@@ -2965,6 +3003,8 @@ static void print_usage(void)
 		"  calibrate-bin [--force] <blob> [bus]  Program 1028B/1024B binary BOSA image\n"
 		"  datapath | gemport       Show active OMCI T-CONT/GEM/VLAN flows\n"
 		"  l2br [--json|-j]         Show zfp-l2b pure-L2 optical bridge offload status\n"
+		"  peers [--json|-j]        List the ONUs seen on this PON port (deduplicated)\n"
+		"  peers clear              Forget the ONUs recorded so far\n"
 		"  sn|mac|loid|loid-password|regid [val]  Get or set credential\n"
 		"  watch [secs]             Monitor live PON counters (default 15s)\n");
 }
@@ -3106,6 +3146,8 @@ int main(int argc, char **argv)
 	    !strcmp(sub, "loid") || !strcmp(sub, "loid-password") ||
 	    !strcmp(sub, "regid"))
 		return cmd_cred_update(dev_path, pon_cfg_path, sock_path, sub, arg1);
+	if (!strcmp(sub, "peers"))
+		return cmd_peers(dev_path, arg1, json_flag);
 	if (!strcmp(sub, "watch"))
 		return cmd_watch(dev_path, arg1 ? atoi(arg1) : 15);
 
